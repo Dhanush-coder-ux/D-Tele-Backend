@@ -69,6 +69,10 @@ class RedisManager:
             logger.warning("Redis get_value failed (%s)", type(exc).__name__)
             return None
 
+    async def take_value(self, key: str) -> str | None:
+        raw = await self._client.getdel(key)
+        return str(raw) if raw is not None else None
+
     async def delete_keys(self, *keys: str) -> None:
         if not keys:
             return

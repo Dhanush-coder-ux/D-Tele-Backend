@@ -3,6 +3,7 @@ import logging
 import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings
 from app.core.exceptions import AuthenticationError, ConflictError
@@ -59,6 +60,49 @@ class AuthService:
         tokens = await self._issue_token_pair(user)
         await self._db.commit()
         logger.info("Authenticated user account %s", user.id)
+        return tokens
+
+    async def login_dauth_user(
+        self, identity: str, email: str, *, email_identity: str,
+        verified_google_gmail: bool = False, verified_gmail_code: bool = False,
+        legacy_password: str | None = None,
+    ) -> AuthTokenResponse:
+        user = await self._users.get_by_dauth_identity(identity)
+        if user is None:
+            user = await self._users.get_by_email(email, lock=True)
+            if user is None:
+                try:
+                    async with self._db.begin_nested():
+                        user = User(email=email, password_hash="", dauth_identity=identity)
+                        self._db.add(user)
+                        await self._db.flush()
+                except IntegrityError:
+                    user = await self._users.get_by_dauth_identity(identity) or await self._users.get_by_email(
+                        email, lock=True
+                    )
+                    if user is None:
+                        raise
+        if not user.is_active:
+            raise AuthenticationError("ACCOUNT_DISABLED", "This user account is deactivated.")
+
+        if user.dauth_identity is None:
+            if legacy_password is None:
+                raise ConflictError(
+                    "DAUTH_LEGACY_PASSWORD_REQUIRED", "Enter your existing DTele password to link this sign-in."
+                )
+            if not verify_secret(legacy_password, user.password_hash):
+                raise AuthenticationError("DAUTH_LEGACY_PASSWORD_INVALID", "That DTele password is incorrect.")
+            user.dauth_identity = identity
+        elif user.dauth_identity != identity:
+            if verified_google_gmail and user.dauth_identity == email_identity:
+                user.dauth_identity = identity
+            elif not (verified_gmail_code and identity == email_identity):
+                raise ConflictError(
+                    "DAUTH_ACCOUNT_EXISTS", "This email is linked to another sign-in. Use the original sign-in method."
+                )
+
+        tokens = await self._issue_token_pair(user)
+        await self._db.commit()
         return tokens
 
     async def refresh_session(self, raw_refresh_token: str) -> AuthTokenResponse:

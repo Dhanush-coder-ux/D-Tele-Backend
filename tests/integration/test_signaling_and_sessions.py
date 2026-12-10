@@ -51,6 +51,34 @@ def _register_user_and_device(sync_client: TestClient, email: str, name: str, fp
     }
 
 
+def test_access_code_invite_is_delivered_to_the_host_for_verification(test_app) -> None:
+    with TestClient(test_app) as client:
+        host = _register_user_and_device(client, "host@example.com", "Host", "fp-host-code")
+        viewer = _register_user_and_device(client, "viewer@example.com", "Viewer", "fp-viewer-code")
+        viewer_headers = {"Authorization": f"Bearer {viewer['device_token']}"}
+        host_headers = {"Authorization": f"Bearer {host['device_token']}"}
+        invite_body = {
+            "viewer_device_id": viewer["device_id"],
+            "host_device_code": host["device_code"],
+            "access_code": "K7M9P2XQ",
+        }
+
+        offline = client.post("/api/v1/sessions", headers=viewer_headers, json=invite_body)
+        assert offline.status_code == 404
+        assert offline.json()["error"]["code"] == "HOST_OFFLINE"
+
+        with client.websocket_connect("/api/v1/signaling/ws", headers=host_headers) as host_ws:
+            created = client.post("/api/v1/sessions", headers=viewer_headers, json=invite_body)
+            assert created.status_code == 201
+            assert created.json()["session_status"] == "INVITED"
+            assert "access_code" not in created.json()
+
+            forwarded = host_ws.receive_json()
+            assert forwarded["type"] == "session.invite"
+            assert forwarded["session_id"] == created.json()["id"]
+            assert forwarded["payload"]["access_code"] == invite_body["access_code"]
+
+
 def test_websocket_signaling_full_session_and_reconnection_flow(test_app) -> None:
     """Tests REST registration/session creation + WS invite/accept/offer/answer/ice/heartbeat/end + reconnect."""
     with TestClient(test_app) as client:

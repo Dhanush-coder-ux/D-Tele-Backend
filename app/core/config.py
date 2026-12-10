@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = Field(default=15, ge=1, le=120)
     refresh_token_expire_days: int = Field(default=14, ge=1, le=90)
     device_token_expire_minutes: int = Field(default=60, ge=5, le=1440)
+    dauth_template_id: str = "dauth_tpl_geG31auyEb1xkXJ6-h5bGirKNV7eEk2XTwmLQp5_y1M"
+    dauth_client_secret: str = ""
 
     presence_ttl_seconds: int = Field(default=45, ge=10, le=300)
     session_invite_ttl_seconds: int = Field(default=60, ge=15, le=300)

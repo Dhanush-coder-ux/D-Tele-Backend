@@ -64,6 +64,11 @@ class FakeRedisClient:
         item = self._store.get(key)
         return item[0] if item is not None else None
 
+    async def getdel(self, key: str) -> str | None:
+        self._purge_if_expired(key)
+        item = self._store.pop(key, None)
+        return item[0] if item is not None else None
+
     async def delete(self, *keys: str) -> int:
         deleted = 0
         for key in keys:

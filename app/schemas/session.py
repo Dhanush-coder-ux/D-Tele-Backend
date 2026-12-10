@@ -12,6 +12,7 @@ class SessionCreateRequest(BaseModel):
     viewer_device_id: uuid.UUID
     host_device_id: uuid.UUID | None = None
     host_device_code: str | None = Field(default=None, pattern=r"^\d{3}-\d{3}-\d{3}$")
+    access_code: str | None = Field(default=None, pattern=r"^[2-9A-HJ-NP-Z]{8}$")
 
 
 class SessionActionRequest(BaseModel):

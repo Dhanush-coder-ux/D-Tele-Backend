@@ -15,9 +15,14 @@ class UserRepository:
         res = await self._db.execute(select(User).where(User.id == user_id))
         return res.scalar_one_or_none()
 
-    async def get_by_email(self, email: str) -> User | None:
+    async def get_by_email(self, email: str, *, lock: bool = False) -> User | None:
         normalized = email.strip().lower()
-        res = await self._db.execute(select(User).where(User.email == normalized))
+        query = select(User).where(User.email == normalized)
+        res = await self._db.execute(query.with_for_update() if lock else query)
+        return res.scalar_one_or_none()
+
+    async def get_by_dauth_identity(self, identity: str) -> User | None:
+        res = await self._db.execute(select(User).where(User.dauth_identity == identity))
         return res.scalar_one_or_none()
 
     async def create_user(self, email: str, password_hash: str) -> User:

@@ -11,6 +11,7 @@ from app.api.v1.deps import (
     get_presence_service,
 )
 from app.core.config import Settings
+from app.core.exceptions import AuthorizationError, NotFoundError
 from app.core.security import AuthenticatedPrincipal
 from app.repositories.device_repository import DeviceRepository
 from app.schemas.session import SessionActionRequest, SessionCreateRequest, SessionResponse
@@ -37,6 +38,8 @@ async def create_session(
     presence: PresenceService = Depends(get_presence_service),
     settings: Settings = Depends(get_app_settings),
 ) -> SessionResponse:
+    if principal.device_id is not None and principal.device_id != body.viewer_device_id:
+        raise AuthorizationError("VIEWER_FORBIDDEN", "Viewer device must match the authenticated device.")
     service = SessionService(db, presence, settings)
     session = await service.create_session(
         caller_user_id=principal.user_id,
@@ -47,7 +50,7 @@ async def create_session(
 
     viewer = await DeviceRepository(db).get_by_id(session.viewer_device_id)
     manager: ConnectionManager = request.app.state.connection_manager
-    await manager.send_to_device(
+    delivered = await manager.send_to_device(
         session.host_device_id,
         SignalingEnvelope(
             type=SignalingEventType.SESSION_INVITE,
@@ -58,9 +61,16 @@ async def create_session(
                 "viewer_device_code": viewer.device_code if viewer else None,
                 "viewer_name": viewer.device_name if viewer else "Remote Viewer",
                 "expires_at": session.expires_at.isoformat() if session.expires_at else None,
+                "access_code": body.access_code,
             },
         ),
     )
+    if body.access_code is not None and not delivered:
+        await service.cancel_session(
+            session.id, principal.user_id, caller_device_id=principal.device_id,
+            reason="Target host is offline.",
+        )
+        raise NotFoundError("HOST_OFFLINE", "Target host is offline.")
     return to_session_response(session)
 
 
